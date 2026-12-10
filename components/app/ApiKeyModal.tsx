@@ -3,9 +3,10 @@ import React, { useState } from 'react';
 
 interface ApiKeyModalProps {
   onSave: (key: string) => void;
+  onClose?: () => void;
 }
 
-const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ onSave }) => {
+const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ onSave, onClose }) => {
   const [key, setKey] = useState('');
   const [error, setError] = useState('');
 
@@ -35,13 +36,13 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ onSave }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-page/90 backdrop-blur-md p-4 animate-fade-in">
+    <div role="dialog" aria-modal="true" aria-labelledby="api-key-title" className="fixed inset-0 z-[100] flex items-center justify-center bg-page/90 backdrop-blur-md p-4 animate-fade-in">
       <div className="w-full max-w-md bg-surface border border-dim p-8 rounded-2xl shadow-2xl relative">
         <div className="mb-6 text-center">
             <div className="w-12 h-12 bg-accent rounded-lg flex items-center justify-center mx-auto mb-4 shadow-lg border border-dim">
                 <svg className="w-6 h-6 text-on-accent" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" /></svg>
             </div>
-            <h2 className="text-2xl font-bold font-serif text-main">Authenticate</h2>
+            <h2 id="api-key-title" className="text-2xl font-bold font-serif text-main">Connect Gemini for AI edits</h2>
             <p className="text-muted text-sm mt-2">
                 Mantle requires your own Gemini API Key. It is stored locally in your browser and never sent to our servers.
             </p>
@@ -71,6 +72,7 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ onSave }) => {
           >
             Enter the Mantle
           </button>
+          {onClose && <button type="button" onClick={onClose} className="w-full py-2 text-muted hover:text-main">Cancel</button>}
           
           <div className="text-center pt-2">
             <a 

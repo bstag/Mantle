@@ -66,10 +66,10 @@ describe('Gemini BrandStudio adapter', () => {
     gemini.GoogleGenAI.mockClear();
   });
 
-  it('pins the deploy profile to stable Gemini models', () => {
+  it('pins the deploy profile to the models chosen in the compare runs', () => {
     expect(DEFAULT_GEMINI_MODEL_PROFILE).toEqual({
-      strategy: 'gemini-3.7-flash',
-      image: 'gemini-3-pro-image',
+      strategy: 'gemini-4-hydrogen',
+      image: 'gemini-nano-banana-3',
     });
   });
 
@@ -103,6 +103,190 @@ describe('Gemini BrandStudio adapter', () => {
       ['IMAGE'],
       ['IMAGE'],
     ]);
+
+    // The palette colours the primary, and the secondary is drawn from it.
+    const [, primaryCall, secondaryCall] = gemini.generateContent.mock.calls.map(([request]) => request);
+    expect(primaryCall.contents.parts[0].text).toContain('#112233 (Iron: Primary)');
+    expect(primaryCall.contents.parts[0].text).toContain('at most five solid shapes');
+    expect(secondaryCall.contents.parts[0].inlineData).toEqual({ mimeType: 'image/png', data: 'primary' });
+    expect(secondaryCall.contents.parts[1].text).toContain('#112233 (Iron: Primary)');
+  });
+
+  it('keeps the brand when only the secondary mark fails', async () => {
+    gemini.generateContent
+      .mockResolvedValueOnce({ text: JSON.stringify(identity) })
+      .mockResolvedValueOnce(imageResponse('primary'))
+      .mockRejectedValueOnce(new Error('overloaded'));
+
+    const draft = await createGeminiBrandStudio('test-key').generateBrand({ mission: 'A mission', imageSize: '1K', logoDetail: 'detailed' });
+
+    expect(draft.logos).toEqual({ primary: 'data:image/png;base64,primary', secondary: null, variations: [] });
+    expect(gemini.generateContent.mock.calls[1][0].contents.parts[0].text).not.toContain('at most five solid shapes');
+  });
+
+  it('redraws the secondary mark from the primary when one is supplied', async () => {
+    gemini.generateContent.mockResolvedValue(imageResponse('mark'));
+
+    await createGeminiBrandStudio('test-key').regenerateLogo({
+      mission: 'A mission', kind: 'secondary', feedback: 'Bolder', primary: 'data:image/png;base64,cA==', imageSize: '2K',
+    });
+
+    const [request] = gemini.generateContent.mock.calls[0];
+    expect(request.contents.parts[0].inlineData).toEqual({ mimeType: 'image/png', data: 'cA==' });
+    expect(request.contents.parts[1].text).toContain('icon-only companion');
+    expect(request.contents.parts[1].text).toContain('Important adjustment: Bolder');
+    expect(request.config.imageConfig.imageSize).toBe('2K');
+  });
+
+  it('asks for an alpha channel only when the profile requests one', async () => {
+    gemini.generateContent.mockResolvedValue(imageResponse('logo'));
+
+    await createGeminiBrandStudio('test-key').generateLogoPair('A mission', '1K');
+    await createGeminiBrandStudio('test-key', {
+      strategy: 'strategy-model',
+      image: 'image-model',
+      imageBackground: 'transparent',
+    }).generateLogoPair('A mission', '2K');
+
+    const [opaque, , transparent] = gemini.generateContent.mock.calls.map(([request]) => request);
+    expect(opaque.config.imageConfig).toEqual({ aspectRatio: '1:1', imageSize: '1K' });
+    expect(opaque.config.httpOptions).toBeUndefined();
+    expect(JSON.stringify(opaque.contents)).toContain('solid pure white (#FFFFFF) background');
+    expect(JSON.stringify(opaque.contents)).toContain('No tagline');
+    expect(JSON.stringify(opaque.contents)).toContain('fill about 80% of the canvas');
+    expect(transparent.config.imageConfig).toEqual({ aspectRatio: '1:1', imageSize: '2K' });
+    expect(transparent.config.httpOptions.extraBody).toEqual({
+      generationConfig: { imageConfig: { background: 'transparent' } },
+    });
+    expect(JSON.stringify(transparent.contents)).toContain('transparent background');
+    expect(JSON.stringify(transparent.contents)).not.toContain('white');
+  });
+
+  it('keeps logos flat and limits them to a supplied palette', async () => {
+    gemini.generateContent.mockResolvedValue(imageResponse('logo'));
+    const studio = createGeminiBrandStudio('test-key');
+
+    await studio.generateLogoPair('A mission', '1K');
+    await studio.generateLogoPair('A mission', '1K', { palette: identity.colors });
+
+    const prompts = gemini.generateContent.mock.calls.map(([request]) => JSON.stringify(request.contents));
+    expect(prompts).toHaveLength(4);
+    for (const prompt of prompts) expect(prompt).toContain('no gradients');
+    for (const prompt of prompts.slice(0, 2)) expect(prompt).not.toContain('brand palette');
+    for (const prompt of prompts.slice(2)) expect(prompt).toContain('#112233 (Iron: Primary)');
+    for (const prompt of prompts.slice(2)) expect(prompt).toContain('never for the background');
+  });
+
+  it('adds the simplicity limit only for the simple logo style', async () => {
+    gemini.generateContent.mockResolvedValue(imageResponse('logo'));
+    const studio = createGeminiBrandStudio('test-key');
+
+    await studio.generateLogoPair('A mission', '1K', { detail: 'detailed' });
+    await studio.generateLogoPair('A mission', '1K', { detail: 'simple' });
+    await studio.deriveSecondaryMark({ mission: 'A mission', primary: 'data:image/png;base64,cA==', imageSize: '1K', detail: 'simple' });
+
+    const prompts = gemini.generateContent.mock.calls.map(([request]) => JSON.stringify(request.contents));
+    for (const prompt of prompts.slice(0, 2)) expect(prompt).not.toContain('at most five solid shapes');
+    for (const prompt of prompts.slice(2)) expect(prompt).toContain('at most five solid shapes');
+    expect(prompts[4]).toContain('keep only its one or two strongest elements');
+  });
+
+  it('derives the secondary mark from the primary image', async () => {
+    gemini.generateContent.mockResolvedValue(imageResponse('derived'));
+
+    const mark = await createGeminiBrandStudio('test-key').deriveSecondaryMark({
+      mission: 'A mission',
+      primary: 'data:image/png;base64,cHJpbWFyeQ==',
+      imageSize: '1K',
+      palette: identity.colors,
+    });
+
+    expect(mark).toBe('data:image/png;base64,derived');
+    const [request] = gemini.generateContent.mock.calls[0];
+    expect(request.contents.parts[0]).toEqual({ inlineData: { mimeType: 'image/png', data: 'cHJpbWFyeQ==' } });
+    expect(request.contents.parts[1].text).toContain('icon-only companion');
+    expect(request.contents.parts[1].text).toContain('#112233 (Iron: Primary)');
+  });
+
+  it('draws the original three variations unless asked for others', async () => {
+    gemini.generateContent.mockResolvedValue(imageResponse('variant'));
+    const studio = createGeminiBrandStudio('test-key');
+    const primary = 'data:image/png;base64,cA==';
+
+    const standard = await studio.generateVariations(primary);
+    const chosen = await studio.generateVariations(primary, {
+      kinds: ['detailed', 'reversed'],
+      palette: identity.colors,
+      imageSize: '2K',
+      darkBackground: '#111111',
+      lightInk: '#ffffff',
+    });
+
+    expect(standard.map(variation => variation.name)).toEqual(['simplified', 'monochrome', 'outline']);
+    expect(chosen.map(variation => variation.label)).toEqual(['Detailed (Print)', 'Reversed (Dark Backgrounds)']);
+
+    const [detailed, reversed] = gemini.generateContent.mock.calls.slice(3).map(([request]) => request);
+    expect(detailed.config.imageConfig.imageSize).toBe('2K');
+    expect(detailed.contents.parts[1].text).toContain('print-ready');
+    expect(detailed.contents.parts[1].text).toContain('#112233 (Iron: Primary)');
+    expect(reversed.contents.parts[1].text).toContain('solid #111111 background');
+    expect(reversed.contents.parts[1].text).toContain('dark elements to #ffffff');
+  });
+
+  it('keeps refined and regenerated logos on the palette and style', async () => {
+    gemini.generateContent.mockResolvedValue(imageResponse('logo'));
+    const studio = createGeminiBrandStudio('test-key');
+    const style = { palette: identity.colors, detail: 'simple' as const };
+
+    await studio.refineLogo({ image: 'data:image/png;base64,cA==', instruction: 'Thicken the lines', imageSize: '2K', ...style });
+    await studio.regenerateLogo({ mission: 'A mission', kind: 'secondary', feedback: 'More playful', ...style });
+
+    const [refine, regenerate] = gemini.generateContent.mock.calls.map(([request]) => request);
+    expect(refine.config.imageConfig.imageSize).toBe('2K');
+    for (const text of [refine.contents.parts[1].text, regenerate.contents.parts[0].text]) {
+      expect(text).toContain('#112233 (Iron: Primary)');
+      expect(text).toContain('at most five solid shapes');
+    }
+    expect(refine.contents.parts[1].text).toContain('Change only what the instruction asks for');
+    expect(regenerate.contents.parts[0].text).toContain('Important adjustment: More playful');
+  });
+
+  it('generates an identity alone without requesting images', async () => {
+    gemini.generateContent.mockResolvedValue({ text: JSON.stringify(identity) });
+
+    const result = await createGeminiBrandStudio('test-key').generateIdentity(' A mission ');
+
+    expect(result.identity.mission).toBe('A mission');
+    expect(result.repairs).toEqual([]);
+    expect(gemini.generateContent).toHaveBeenCalledTimes(1);
+  });
+
+  it('repairs colour codes the model wrote without a leading #', async () => {
+    const sloppy = structuredClone(identity);
+    sloppy.colors[0].hex = '112233';
+    sloppy.theme.dark.accent = ' #88aacc (Sky) ';
+    gemini.generateContent.mockResolvedValue({ text: JSON.stringify(sloppy) });
+
+    const result = await createGeminiBrandStudio('test-key').generateIdentity('A mission');
+
+    expect(result.identity.colors[0].hex).toBe('#112233');
+    expect(result.identity.theme.dark.accent).toBe('#88aacc');
+    expect(result.repairs).toEqual([
+      'color 1 hex: "112233" -> "#112233"',
+      'dark theme accent: "#88aacc (Sky)" -> "#88aacc"',
+    ]);
+  });
+
+  it('rejects a colour with no recoverable hex code', async () => {
+    const broken = structuredClone(identity);
+    broken.theme.light.border = 'light grey';
+    gemini.generateContent.mockResolvedValue({ text: JSON.stringify(broken) });
+
+    await expect(createGeminiBrandStudio('test-key').generateIdentity('A mission')).rejects.toMatchObject({
+      code: 'invalid-response',
+      message: 'Gemini returned an invalid light theme border.',
+      cause: expect.objectContaining({ message: 'Received "light grey"' }),
+    });
   });
 
   it('rejects structurally invalid identity output at the seam', async () => {

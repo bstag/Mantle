@@ -1,17 +1,21 @@
-
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import GeneratorForm from './components/app/GeneratorForm';
 import BrandDashboard from './components/dashboard/BrandDashboard';
 import ApiKeyModal from './components/app/ApiKeyModal';
+import BrandWorkspace, { ImportPreview } from './components/app/BrandWorkspace';
 import LandingPage from './components/landing/LandingPage';
 import FeaturesPage from './components/features/FeaturesPage';
 import Navbar from './components/app/Navbar';
 import Hero from './components/landing/Hero';
 import Footer from './components/common/Footer';
 import { LoadedExample } from './services/exampleService';
-import { BrandIdentity, ImageSize, LogoResult } from './types';
-import { BrandStudioError, LogoKind } from './modules/brand-studio/BrandStudio';
+import { ImageSize } from './types';
+import { BrandStudio, BrandStudioError, LogoDetail, LogoKind } from './modules/brand-studio/BrandStudio';
+import { processKnockout, processMonochrome } from './utils/imageUtils';
 import { createGeminiBrandStudio } from './modules/brand-studio/geminiBrandStudio';
+import { BrandProject, createProject, importProject } from './services/projectService';
+import { loadProject } from './services/projectStore';
+import { useProjectLibrary } from './hooks/useProjectLibrary';
 
 type ViewState = 'landing' | 'features' | 'app' | 'example-preview';
 
@@ -19,228 +23,201 @@ const App: React.FC = () => {
   const [apiKey, setApiKey] = useState<string | null>(null);
   const [currentView, setCurrentView] = useState<ViewState>('landing');
   const [isGenerating, setIsGenerating] = useState(false);
-  const [brandData, setBrandData] = useState<BrandIdentity | null>(null);
-  const [logos, setLogos] = useState<LogoResult>({ primary: null, secondary: null, variations: [] });
+  const [isOpening, setIsOpening] = useState(false);
+  const [dashboardBusy, setDashboardBusy] = useState(false);
+  const [project, setProject] = useState<BrandProject | null>(null);
+  const [importPreview, setImportPreview] = useState<BrandProject | null>(null);
+  const [example, setExample] = useState<LoadedExample | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>('dark');
-  const [isExampleMode, setIsExampleMode] = useState(false);
+  const [showKeyModal, setShowKeyModal] = useState(false);
+  const pendingKey = useRef<((studio: BrandStudio | null) => void) | null>(null);
   const brandStudio = useMemo(() => apiKey ? createGeminiBrandStudio(apiKey) : null, [apiKey]);
+  const library = useProjectLibrary(project);
+  const busy = isGenerating || isOpening || dashboardBusy || showKeyModal || !!importPreview;
+  const canSwitch = !busy && library.saveStatus !== 'saving' && library.saveStatus !== 'error';
 
-  // Load key and theme from storage on mount
   useEffect(() => {
-    const storedKey = localStorage.getItem('gemini_api_key');
-    if (storedKey) {
-      setApiKey(storedKey);
-      setCurrentView('app'); // Skip landing if user has been here before
-    }
-    
-    const storedTheme = localStorage.getItem('theme') as 'light' | 'dark' | null;
-    if (storedTheme) {
-      setTheme(storedTheme);
-    }
+    try {
+      const storedKey = localStorage.getItem('gemini_api_key');
+      if (storedKey) { setApiKey(storedKey); setCurrentView('app'); }
+      const storedTheme = localStorage.getItem('theme');
+      if (storedTheme === 'light' || storedTheme === 'dark') setTheme(storedTheme);
+    } catch { /* Brands can still be opened when browser preferences are unavailable. */ }
   }, []);
 
-  // Apply theme to document element
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('theme', theme);
+    try { localStorage.setItem('theme', theme); } catch { /* Keep the session theme. */ }
   }, [theme]);
 
-  const toggleTheme = () => {
-    setTheme(prev => prev === 'light' ? 'dark' : 'light');
-  };
+  const toggleTheme = () => setTheme(previous => previous === 'light' ? 'dark' : 'light');
 
   const handleSaveKey = (key: string) => {
-    localStorage.setItem('gemini_api_key', key);
+    try { localStorage.setItem('gemini_api_key', key); } catch { /* Use the key for this session. */ }
     setApiKey(key);
+    setShowKeyModal(false);
+    pendingKey.current?.(createGeminiBrandStudio(key));
+    pendingKey.current = null;
+  };
+
+  const handleCloseKey = () => {
+    setShowKeyModal(false);
+    pendingKey.current?.(null);
+    pendingKey.current = null;
+  };
+
+  const ensureStudio = (): Promise<BrandStudio | null> => {
+    if (brandStudio) return Promise.resolve(brandStudio);
+    setShowKeyModal(true);
+    return new Promise(resolve => { pendingKey.current = resolve; });
   };
 
   const handleClearKey = () => {
-      localStorage.removeItem('gemini_api_key');
-      setApiKey(null);
-      setBrandData(null);
-      setCurrentView('landing'); // Go back to landing page on logout
-  }
+    if (busy) return;
+    try { localStorage.removeItem('gemini_api_key'); } catch { /* Still clear the session key. */ }
+    setApiKey(null);
+    setShowKeyModal(true);
+  };
 
-  const handleGenerate = async (mission: string, size: ImageSize) => {
-    if (!brandStudio) return;
-
+  const handleGenerate = async (mission: string, size: ImageSize, logoDetail: LogoDetail) => {
+    if (busy) return;
     setIsGenerating(true);
     setError(null);
-    setBrandData(null);
-    setLogos({ primary: null, secondary: null, variations: [] });
-
     try {
-      const draft = await brandStudio.generateBrand({ mission, imageSize: size });
-      setBrandData(draft.identity);
-      setLogos(draft.logos);
-    } catch (err: unknown) {
-      console.error(err);
-      setError(toUserMessage(err));
-    } finally {
-      setIsGenerating(false);
-    }
+      const studio = await ensureStudio();
+      if (!studio) return;
+      const draft = await studio.generateBrand({ mission, imageSize: size, logoDetail });
+      setProject(createProject(draft.identity, draft.logos, undefined, size, logoDetail));
+      if (!draft.logos.secondary) setError('The secondary mark could not be drawn. Use Regenerate on its card to try again.');
+    } catch (err: unknown) { setError(toUserMessage(err)); }
+    finally { setIsGenerating(false); }
   };
 
   const handleUpdateLogo = (type: LogoKind, newImage: string) => {
-      setLogos(prev => ({
-          ...prev,
-          [type]: newImage,
-      }));
+    const id = project?.id;
+    setProject(previous => previous && previous.id === id ? { ...previous, updatedAt: Date.now(), logos: { ...previous.logos, [type]: newImage } } : previous);
   };
 
   const handleRegenerateLogo = async (type: LogoKind, feedback?: string) => {
-    if (!brandStudio || !brandData) return;
-
-    try {
-      const newImage = await brandStudio.regenerateLogo({ mission: brandData.mission, kind: type, feedback });
-      handleUpdateLogo(type, newImage);
-    } catch (error) {
-      console.error('Failed to regenerate', error);
-      alert(toUserMessage(error));
-    }
+    if (!project) return;
+    const studio = await ensureStudio();
+    if (!studio) return;
+    // Every later logo step carries the brand's palette and style, so the result stays on-brand.
+    const newImage = await studio.regenerateLogo({
+      mission: project.identity.mission, kind: type, feedback, imageSize: project.imageSize,
+      palette: project.identity.colors, detail: project.logoDetail,
+      primary: type === 'secondary' ? project.logos.primary ?? undefined : undefined,
+    });
+    handleUpdateLogo(type, newImage);
   };
 
   const handleRefineLogo = async (type: LogoKind, instruction: string) => {
-    if (!brandStudio) return;
-    const image = logos[type];
-    if (!image) return;
-
-    const refinedImage = await brandStudio.refineLogo({ image, instruction });
-    handleUpdateLogo(type, refinedImage);
+    const image = project?.logos[type];
+    if (!project || !image) return;
+    const studio = await ensureStudio();
+    if (!studio) return;
+    handleUpdateLogo(type, await studio.refineLogo({
+      image, instruction, imageSize: project.imageSize, palette: project.identity.colors, detail: project.logoDetail,
+    }));
   };
 
   const handleGenerateVariations = async () => {
-    if (!brandStudio || !logos.primary) return;
-    const variations = await brandStudio.generateVariations(logos.primary);
-    setLogos(previous => ({ ...previous, variations }));
+    if (!project?.logos.primary) return;
+    const studio = await ensureStudio();
+    if (!studio) return;
+    const id = project.id;
+    const primary = project.logos.primary;
+    const dark = project.identity.theme.dark;
+    // The model draws the versions that need judgement. The single-colour
+    // versions are converted in the browser, which is exact and costs nothing.
+    const [drawn, monochrome, white] = await Promise.all([
+      studio.generateVariations(primary, {
+        kinds: [project.logoDetail === 'simple' ? 'detailed' : 'simplified', 'reversed', 'outline'],
+        palette: project.identity.colors, imageSize: project.imageSize,
+        darkBackground: dark.background, lightInk: dark.textPrimary,
+      }),
+      processMonochrome(primary),
+      processKnockout(primary),
+    ]);
+    const variations = [
+      ...drawn,
+      { name: 'monochrome', label: 'Monochrome (B&W)', image: monochrome },
+      { name: 'white', label: 'White (Dark Backgrounds)', image: white },
+    ];
+    setProject(previous => previous && previous.id === id ? { ...previous, updatedAt: Date.now(), logos: { ...previous.logos, variations } } : previous);
   };
 
-  const handleViewExample = (example: LoadedExample) => {
-    setBrandData(example.identity);
-    setLogos(example.logos);
-    setIsExampleMode(true);
-    setCurrentView('example-preview');
+  const handleImport = async (file: File) => {
+    if (!canSwitch) return;
+    setIsOpening(true);
+    setError(null);
+    try { setImportPreview(await importProject(file)); }
+    catch (err) { setError(err instanceof SyntaxError ? 'This file does not contain valid brand JSON.' : toUserMessage(err)); }
+    finally { setIsOpening(false); }
   };
 
-  const handleExitExampleMode = () => {
-    setIsExampleMode(false);
-    setBrandData(null);
-    setLogos({ primary: null, secondary: null, variations: [] });
-    setCurrentView('landing');
+  const handleOpen = async (id: string) => {
+    if (!canSwitch) return;
+    setIsOpening(true);
+    setError(null);
+    try { setProject(await loadProject(id)); }
+    catch (err) { setError(toUserMessage(err)); }
+    finally { setIsOpening(false); }
   };
 
-  // View Routing
   if (currentView === 'landing') {
-    return <LandingPage onEnter={() => setCurrentView('app')} onLearnMore={() => setCurrentView('features')} onViewExample={handleViewExample} theme={theme} onToggleTheme={toggleTheme} />;
+    return <LandingPage onEnter={() => setCurrentView('app')} onLearnMore={() => setCurrentView('features')} onViewExample={loaded => {
+      setExample(loaded); setCurrentView('example-preview');
+    }} theme={theme} onToggleTheme={toggleTheme} />;
   }
 
   if (currentView === 'features') {
     return <FeaturesPage onBack={() => setCurrentView('landing')} onEnter={() => setCurrentView('app')} theme={theme} onToggleTheme={toggleTheme} />;
   }
 
-  // Example Preview View (read-only, no API key required)
-  if (currentView === 'example-preview' && brandData) {
-    return (
-      <div className="min-h-screen bg-page text-main selection:bg-accent selection:text-on-accent transition-colors duration-300">
-        <Navbar 
-          onLogoClick={handleExitExampleMode} 
-          onClearKey={() => {}}
-          hasApiKey={false}
-          theme={theme}
-          onToggleTheme={toggleTheme}
-        />
-        <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 relative">
-          {/* Example Mode Banner */}
-          <div className="mb-8 p-4 bg-accent/10 border border-accent/30 rounded-lg flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <svg className="w-5 h-5 text-accent" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-              </svg>
-              <span className="text-main font-medium">Viewing Example Brand</span>
-              <span className="text-muted text-sm">— This is a read-only preview</span>
-            </div>
-            <button
-              onClick={handleExitExampleMode}
-              className="px-4 py-2 bg-surface border border-dim text-main rounded-lg text-sm font-medium hover:bg-page transition-colors"
-            >
-              ← Back to Gallery
-            </button>
-          </div>
-
-          <BrandDashboard 
-            data={brandData} 
-            logos={logos} 
-            isReadOnly={true}
-          />
-        </main>
-        <Footer />
-      </div>
-    );
+  if (currentView === 'example-preview' && example) {
+    const exit = () => { setExample(null); setCurrentView('landing'); };
+    return <div className="min-h-screen bg-page text-main transition-colors duration-300">
+      <Navbar onLogoClick={exit} hasApiKey={false} theme={theme} onToggleTheme={toggleTheme} />
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+        <div className="mb-8 p-4 bg-accent/10 border border-accent/30 rounded-lg flex flex-wrap gap-3 items-center justify-between">
+          <span className="text-main font-medium">Viewing Example Brand — read-only preview</span>
+          <button onClick={exit} className="px-4 py-2 bg-surface border border-dim rounded-lg">← Back to Gallery</button>
+        </div>
+        <BrandDashboard data={example.identity} logos={example.logos} isReadOnly />
+      </main>
+      <Footer />
+    </div>;
   }
 
-  // App View
-  return (
-    <div className="min-h-screen bg-page text-main selection:bg-accent selection:text-on-accent transition-colors duration-300">
-      
-      {!apiKey && <ApiKeyModal onSave={handleSaveKey} />}
-
-      <Navbar 
-        onLogoClick={() => setCurrentView('landing')} 
-        onClearKey={handleClearKey} 
-        hasApiKey={!!apiKey}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-      />
-
-      {/* Main Content */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 relative">
-        
-        {!brandData && !isGenerating && <Hero />}
-
-        {/* Form is always visible at top or center until generated */}
-        <div className={`transition-all duration-700 ease-in-out ${brandData ? 'mb-12' : 'mb-0'}`}>
-             <GeneratorForm onGenerate={handleGenerate} isGenerating={isGenerating} />
-        </div>
-
-        {/* Error Message */}
-        {error && (
-            <div className="max-w-3xl mx-auto mt-8 p-4 bg-red-900/10 border border-red-500/50 rounded-lg text-red-500 flex items-center gap-3 animate-fade-in">
-                <svg className="w-5 h-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                {error}
-            </div>
-        )}
-
-        {/* Results */}
-        {(brandData || isGenerating) && (
-            <div className={`transition-opacity duration-1000 ${brandData ? 'opacity-100' : 'opacity-0'}`}>
-                {brandData && apiKey && 
-                  <BrandDashboard 
-                    data={brandData} 
-                    logos={logos} 
-                    onUpdateLogo={handleUpdateLogo} 
-                    onRegenerateLogo={handleRegenerateLogo}
-                    onRefineLogo={handleRefineLogo}
-                    onGenerateVariations={handleGenerateVariations}
-                  />
-                }
-            </div>
-        )}
-
-      </main>
-      
-      <Footer />
-
-    </div>
-  );
+  return <div className="min-h-screen bg-page text-main selection:bg-accent selection:text-on-accent transition-colors duration-300">
+    {showKeyModal && <ApiKeyModal onSave={handleSaveKey} onClose={handleCloseKey} />}
+    {importPreview && <ImportPreview project={importPreview} onCancel={() => setImportPreview(null)} onContinue={() => {
+      setProject(importPreview); setImportPreview(null); setError(null);
+    }} />}
+    <Navbar onLogoClick={() => { if (!busy) setCurrentView('landing'); }} onClearKey={handleClearKey} hasApiKey={!!apiKey} theme={theme} onToggleTheme={toggleTheme} />
+    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 relative">
+      <BrandWorkspace project={project} projects={library.projects} busy={busy} saveStatus={library.saveStatus} storageError={library.storageError}
+        onRetry={library.retryStorage} onImport={handleImport} onOpen={handleOpen}
+        onNew={() => { if (canSwitch) { setProject(null); setError(null); } }}
+        onRename={name => setProject(previous => previous ? { ...previous, name, updatedAt: Date.now() } : previous)} />
+      {isOpening && <p role="status" className="text-muted mb-6">Opening brand…</p>}
+      {error && <div role="alert" className="max-w-3xl mx-auto mb-8 p-4 border border-red-500/50 rounded-lg text-red-500">{error}</div>}
+      {!project && <>
+        {!isGenerating && <Hero />}
+        <GeneratorForm onGenerate={handleGenerate} isGenerating={busy} />
+      </>}
+      {project && <BrandDashboard key={project.id} data={project.identity} logos={project.logos} onBusyChange={setDashboardBusy}
+        onUpdateLogo={handleUpdateLogo} onRegenerateLogo={handleRegenerateLogo} onRefineLogo={handleRefineLogo} onGenerateVariations={handleGenerateVariations} />}
+    </main>
+    <Footer />
+  </div>;
 };
 
 export default App;
 
 function toUserMessage(error: unknown): string {
   if (error instanceof BrandStudioError) return error.message;
-  return error instanceof Error
-    ? error.message
-    : 'An unexpected error occurred while generating your brand.';
+  return error instanceof Error ? error.message : 'An unexpected error occurred. Please try again.';
 }

@@ -11,8 +11,10 @@ Part of the **Stagware** product suite, Mantle treats branding as a regal "coat"
 *   **Sigil Forging**: Utilizes Gemini's advanced image generation to create minimalist, vector-style primary logos ("Sigils") and secondary marks ("Crests").
 *   **Seasonal Theming**: Automatically generates "Summer Mantle" (Light Mode) and "Winter Mantle" (Dark Mode) color schemes with copy-paste CSS variables.
 *   **Reshaping**: Refine generated logos using natural language instructions (e.g., "Make it simpler," "Add a golden crown").
-*   **Variations**: Automatically produces simplified, monochrome (ink stamp), and outline versions of your logos.
+*   **Variations**: Produces detailed (print), reversed (dark background), outline, monochrome, and white versions of your primary logo.
 *   **Export**: Download a PDF Brand Guide or a full ZIP package containing all assets and code snippets.
+*   **Resume Brands**: Open an existing Mantle ZIP package, identity JSON, or `.mantle.json` project file, preview the recovered brand, and continue editing without regenerating it.
+*   **My Brands**: Brands and logo edits autosave in this browser using IndexedDB. Rename and reopen saved brands, or download a complete project file to keep a backup or move between devices. API keys are excluded from project files.
 *   **Bring Your Own Key (BYOK)**: Securely authenticates using your own Google Gemini API key. Keys are stored locally in your browser and are never sent to a backend server.
 
 ## Technologies
@@ -22,8 +24,8 @@ Part of the **Stagware** product suite, Mantle treats branding as a regal "coat"
 *   **Build Tool**: Vite with standard bundling (all dependencies bundled for production)
 *   **Deployment**: Cloudflare Pages
 *   **AI Models**:
-    *   `gemini-3.7-flash` (Text and Strategy)
-    *   `gemini-3-pro-image` (Logo Generation and Editing)
+    *   `gemini-4-hydrogen` (Text and Strategy)
+    *   `gemini-nano-banana-3` (Logo Generation and Editing)
     *   Model selection is centralized in `modules/brand-studio/geminiModelProfile.ts`.
 *   **Key Dependencies**:
     *   `@google/genai` - Gemini API client
@@ -108,6 +110,10 @@ The deployment includes:
 4.  **Assume the Mantle**: Click generate and watch as the AI weaves your brand identity.
 5.  **Refine**: Use the chat widget or the "Reshape" buttons on logos to tweak details.
 6.  **Export**: Download the ZIP package to get your icons and CSS variables for immediate implementation.
+
+To continue an older brand, enter the workspace and select **Open Brand**, choose its ZIP or JSON file, and select **Continue Editing** after reviewing the preview. Opening, exporting, and local background removal do not require an API key; Mantle asks for a key when you generate or refine with AI. An identity JSON can restore brand settings without logo images.
+
+Use **My Brands** to reopen work saved in the same browser. Check for **Saved in this browser** before closing the tab. Clearing browser site data removes local projects, so use **Save Project File** for a portable backup, especially before changing devices. If local saving fails, the workspace shows the failure and offers a retry and project file download.
 
 ## Project Structure
 

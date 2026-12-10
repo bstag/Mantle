@@ -4,6 +4,7 @@ bearer_token_env_var = "STAGWARE_EMDASH_MANTLE_TOKEN"
 enabled_tools = [
   "schema_get_collection",
   "content_get",
+  "content_create",
   "content_update",
   "content_compare",
   "revision_list",
