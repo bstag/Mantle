@@ -86,7 +86,7 @@ const generateReadmeContent = (data: BrandIdentity): string => {
 - **sigils/** - Logo files in multiple formats
   - Primary Sigil (PNG, PNG-Transparent, SVG)
   - Secondary Crest (PNG, PNG-Transparent, SVG)
-  - Logo Variations: Simplified, Monochrome, Outline (PNG, PNG-Transparent, SVG each)
+  - Logo Variations, when generated: Detailed, Reversed, Outline, Monochrome, White (PNG, PNG-Transparent, SVG each)
 
 ### Brand Data
 - **mantle-identity.json** - Complete brand identity data in JSON format
@@ -199,7 +199,7 @@ Use this file to:
 - Maintain clear space around logos (minimum 20% of logo height)
 - Use Primary Sigil for main branding
 - Use Secondary Crest for secondary applications
-- Use variations for specific contexts (simplified for small sizes, monochrome for single-color applications)
+- Use variations for specific contexts (reversed or white on dark backgrounds, monochrome for single-color applications, detailed for print)
 
 ### Color Application
 - Use accent color sparingly for calls-to-action and highlights

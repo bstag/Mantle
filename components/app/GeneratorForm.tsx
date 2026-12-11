@@ -1,21 +1,23 @@
 
 import React, { useState } from 'react';
 import { ImageSize } from '../../types';
+import { LogoDetail } from '../../modules/brand-studio/BrandStudio';
 
 interface GeneratorFormProps {
-  onGenerate: (mission: string, size: ImageSize) => void;
+  onGenerate: (mission: string, size: ImageSize, logoDetail: LogoDetail) => void;
   isGenerating: boolean;
 }
 
 const GeneratorForm: React.FC<GeneratorFormProps> = ({ onGenerate, isGenerating }) => {
   const [mission, setMission] = useState('');
   const [size, setSize] = useState<ImageSize>('1K');
+  const [detail, setDetail] = useState<LogoDetail>('simple');
   const MAX_MISSION_LENGTH = 5000;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (mission.trim() && mission.length <= MAX_MISSION_LENGTH) {
-      onGenerate(mission, size);
+      onGenerate(mission, size, detail);
     }
   };
 
@@ -51,10 +53,10 @@ const GeneratorForm: React.FC<GeneratorFormProps> = ({ onGenerate, isGenerating 
           />
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-end">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
           <div>
             <label className="block text-sm font-medium text-muted mb-2 uppercase tracking-wider">
-              Sigil Resolution (Nano Banana Pro)
+              Sigil Resolution
             </label>
             <div className="flex bg-page p-1 rounded-lg border border-dim">
               {(['1K', '2K', '4K'] as ImageSize[]).map((s) => (
@@ -75,10 +77,39 @@ const GeneratorForm: React.FC<GeneratorFormProps> = ({ onGenerate, isGenerating 
             </div>
           </div>
           
+          <div>
+            <span id="sigil-style-label" className="block text-sm font-medium text-muted mb-2 uppercase tracking-wider">
+              Sigil Style
+            </span>
+            <div className="flex bg-page p-1 rounded-lg border border-dim" role="group" aria-labelledby="sigil-style-label">
+              {([['simple', 'Simple'], ['detailed', 'Detailed']] as [LogoDetail, string][]).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setDetail(value)}
+                  disabled={isGenerating}
+                  aria-pressed={detail === value}
+                  className={`flex-1 py-2 text-sm font-medium rounded-md transition-colors ${
+                    detail === value
+                      ? 'bg-accent text-on-accent shadow-sm'
+                      : 'text-muted hover:text-main hover:bg-surface'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-muted mt-2">
+              {detail === 'simple'
+                ? 'A few bold shapes that stay clear at icon size. A detailed print version comes with the variations.'
+                : 'Finer linework, suited to print. May lose clarity at small sizes.'}
+            </p>
+          </div>
+
           <button
             type="submit"
             disabled={isGenerating || !mission.trim()}
-            className={`w-full py-3 px-6 rounded-lg text-on-accent font-semibold shadow-lg transition-all flex items-center justify-center ${
+            className={`md:col-span-2 w-full py-3 px-6 rounded-lg text-on-accent font-semibold shadow-lg transition-all flex items-center justify-center ${
               isGenerating || !mission.trim()
                 ? 'bg-dim cursor-not-allowed opacity-50 text-muted'
                 : 'bg-accent hover:opacity-90 transform hover:scale-[1.02]'

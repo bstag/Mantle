@@ -19,6 +19,7 @@ interface BrandDashboardProps {
   onRegenerateLogo?: (type: LogoKind, feedback?: string) => Promise<void>;
   onRefineLogo?: (type: LogoKind, instruction: string) => Promise<void>;
   onGenerateVariations?: () => Promise<void>;
+  onBusyChange?: (busy: boolean) => void;
   isReadOnly?: boolean;
 }
 
@@ -30,6 +31,7 @@ const BrandDashboard: React.FC<BrandDashboardProps> = ({
   onRegenerateLogo,
   onRefineLogo,
   onGenerateVariations,
+  onBusyChange,
   isReadOnly = false,
 }) => {
   const dashboardRef = useRef<HTMLDivElement>(null);
@@ -45,6 +47,13 @@ const BrandDashboard: React.FC<BrandDashboardProps> = ({
   const [isProcessing, setIsProcessing] = useState(false);
   const [isRemovingBg, setIsRemovingBg] = useState(false);
   const MAX_EDIT_PROMPT_LENGTH = 1000;
+  const canEdit = !isProcessing && !isRemovingBg && !isGeneratingVariations && !isZipping;
+
+  useEffect(() => {
+    onBusyChange?.(isProcessing || isRemovingBg || isGeneratingVariations || isZipping || isExporting);
+  }, [isProcessing, isRemovingBg, isGeneratingVariations, isZipping, isExporting, onBusyChange]);
+
+  useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
 
 
   // Dynamically load Google Fonts
@@ -230,18 +239,18 @@ ${data.colors.map(c => `  --color-${toKebab(c.name)}: ${c.hex};`).join('\n')}
           title="The Sigil (Primary)"
           logo={logos.primary}
           logoType="primary"
-          onRefine={!isReadOnly && onRefineLogo ? () => { setEditingTarget('primary'); setEditMode('refine'); } : undefined}
-          onRegenerate={!isReadOnly && onRegenerateLogo ? () => { setEditingTarget('primary'); setEditMode('regenerate'); } : undefined}
-          onRemoveBackground={!isReadOnly ? handleRemoveBackground : undefined}
+          onRefine={!isReadOnly && canEdit && onRefineLogo ? () => { setEditingTarget('primary'); setEditMode('refine'); } : undefined}
+          onRegenerate={!isReadOnly && canEdit && onRegenerateLogo ? () => { setEditingTarget('primary'); setEditMode('regenerate'); } : undefined}
+          onRemoveBackground={!isReadOnly && canEdit ? handleRemoveBackground : undefined}
           isRemovingBg={isRemovingBg}
         />
         <LogoCard
           title="The Crest (Secondary)"
           logo={logos.secondary}
           logoType="secondary"
-          onRefine={!isReadOnly && onRefineLogo ? () => { setEditingTarget('secondary'); setEditMode('refine'); } : undefined}
-          onRegenerate={!isReadOnly && onRegenerateLogo ? () => { setEditingTarget('secondary'); setEditMode('regenerate'); } : undefined}
-          onRemoveBackground={!isReadOnly ? handleRemoveBackground : undefined}
+          onRefine={!isReadOnly && canEdit && onRefineLogo ? () => { setEditingTarget('secondary'); setEditMode('refine'); } : undefined}
+          onRegenerate={!isReadOnly && canEdit && onRegenerateLogo ? () => { setEditingTarget('secondary'); setEditMode('regenerate'); } : undefined}
+          onRemoveBackground={!isReadOnly && canEdit ? handleRemoveBackground : undefined}
           isRemovingBg={isRemovingBg}
         />
       </div>
@@ -249,8 +258,9 @@ ${data.colors.map(c => `  --color-${toKebab(c.name)}: ${c.hex};`).join('\n')}
       <LogoVariationsSection
         variations={logos.variations}
         hasPrimaryLogo={!!logos.primary}
+        darkBackground={data.theme?.dark.background}
         isGenerating={isGeneratingVariations}
-        onGenerateVariations={!isReadOnly && onGenerateVariations ? handleGenerateVariations : undefined}
+        onGenerateVariations={!isReadOnly && (canEdit || isGeneratingVariations) && onGenerateVariations ? handleGenerateVariations : undefined}
       />
 
       <TypographySection typography={data.typography} />

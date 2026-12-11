@@ -71,8 +71,9 @@ const LogoCard: React.FC<LogoCardProps> = ({
             </div>
           </>
         ) : (
-          <div className="text-muted font-mono text-sm animate-pulse">
-            Forging {logoType === 'primary' ? 'Sigil' : 'Crest'}...
+          <div className="text-muted text-sm text-center space-y-3">
+            <p>No {logoType === 'primary' ? 'primary' : 'secondary'} logo in this brand.</p>
+            {onRegenerate && <button onClick={onRegenerate} className="reshape-btn px-4 py-2 rounded-lg bg-accent text-on-accent">Generate Logo</button>}
           </div>
         )}
       </div>

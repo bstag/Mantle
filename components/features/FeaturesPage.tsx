@@ -28,10 +28,10 @@ const FeaturesPage: React.FC<FeaturesPageProps> = ({ onBack, onEnter, theme, onT
 
         <FeatureSection
           badge="The Mind"
-          title="Gemini 3 Pro Reasoning"
+          title="Gemini 4 Reasoning"
           description={
             <>
-              Most brand tools pick random colors. Mantle <strong>reads</strong> your mission statement. Using the advanced reasoning capabilities of Gemini 3 Pro, it deduces the psychological impact your brand needs to have.
+              Most brand tools pick random colors. Mantle <strong>reads</strong> your mission statement. Using the advanced reasoning capabilities of Gemini 4, it deduces the psychological impact your brand needs to have.
             </>
           }
           listItems={[

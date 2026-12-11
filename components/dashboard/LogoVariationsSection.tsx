@@ -8,13 +8,19 @@ interface LogoVariationsSectionProps {
   hasPrimaryLogo: boolean;
   isGenerating: boolean;
   onGenerateVariations?: () => void;
+  /** The brand's dark surface, shown behind variations made for dark backgrounds. */
+  darkBackground?: string;
 }
+
+/** Variations that only make sense on a dark surface. */
+const ON_DARK = new Set(['reversed', 'white']);
 
 const LogoVariationsSection: React.FC<LogoVariationsSectionProps> = ({
   variations,
   hasPrimaryLogo,
   isGenerating,
   onGenerateVariations,
+  darkBackground = '#111111',
 }) => {
   const [vectorizingIndex, setVectorizingIndex] = useState<number | null>(null);
 
@@ -59,7 +65,8 @@ const LogoVariationsSection: React.FC<LogoVariationsSectionProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
           {variations.map((variant, idx) => (
             <div key={idx} className="flex flex-col items-center group/variant">
-              <div className="w-full aspect-square bg-page rounded-xl overflow-hidden flex items-center justify-center p-6 border border-dim relative">
+              <div className="w-full aspect-square bg-page rounded-xl overflow-hidden flex items-center justify-center p-6 border border-dim relative"
+                style={ON_DARK.has(variant.name) ? { backgroundColor: darkBackground } : undefined}>
                 <img src={variant.image} alt={variant.label} className="w-full h-full object-contain" />
                 
                 <div className="absolute inset-0 bg-black/50 opacity-0 group-hover/variant:opacity-100 transition-opacity flex items-center justify-center gap-2">
@@ -91,7 +98,7 @@ const LogoVariationsSection: React.FC<LogoVariationsSectionProps> = ({
       ) : (
         <div className="text-center py-12 border-2 border-dashed border-dim rounded-xl">
           <p className="text-muted text-sm">
-            {hasPrimaryLogo ? "Forge simplified, monochrome, and outline versions of your Sigil." : "Wait for the Sigil to complete."}
+            {hasPrimaryLogo ? "Forge print, reversed, outline, and single-colour versions of your Sigil." : "Add a primary logo to generate variations."}
           </p>
         </div>
       )}
